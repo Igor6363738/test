@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz de Revisão: Equações Polinomiais</title>
+    <!-- Carrega Tailwind CSS para estilização -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carrega MathJax para renderizar as equações LaTeX -->
+    <script type="text/javascript" id="MathJax-script" async
+        src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js">
+    </script>
+    <style>
+        /* Define a fonte Inter (Tailwind padrão) */
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        /* Estilos da tela principal */
+        .quiz-container { max-width: 420px; margin: auto; padding: 1rem; }
+        /* Estilos do botão de resposta */
+        .answer-button {
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+            border-left: 5px solid transparent;
+        }
+        .answer-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        /* Estilos para a animação do loader */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Estilos para o fundo do modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        /* Estilos para o popup de erro/status */
+        .status-message {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            background-color: #fefcbf;
+            border: 1px solid #fbd38d;
+            color: #9c6e3f;
+            padding: 0.75rem 1.25rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            z-index: 50;
+        }
+
+        /* Estilos da tabela da Questão 7 */
+        .matching-table th, .matching-table td {
+            padding: 8px;
+            border: 1px solid #e5e7eb;
+            text-align: center;
+        }
+        .matching-table th {
+            background-color: #eff6ff;
+            font-weight: 600;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="quiz-app" class="quiz-container">
+        <!-- AQUI SERÁ INSERIDO O CONTEÚDO DINÂMICO PELO JAVASCRIPT -->
+    </div>
+
+    <!-- Container para a Mensagem de Status (Firebase) -->
+    <div id="status-container"></div>
+    
+    <!-- Incluindo as bibliotecas do Firebase -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, collection, query, limit, onSnapshot, orderBy, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Variáveis Globais do Firebase (SUAS CREDENCIAIS INSERIDAS) ---
+        // ESTA SEÇÃO FOI PREENCHIDA COM AS CREDENCIAIS DO PROJETO 'igor-teste-78b3c'
+        const firebaseConfig = {
+            apiKey: "AIzaSyBdr3MykHDfM4WeHb_diHEGcNMWZlswass", 
+            authDomain: "igor-teste-78b3c.firebaseapp.com", 
+            projectId: "igor-teste-78b3c", 
+            storageBucket: "igor-teste-78b3c.firebasestorage.app",
+            messagingSenderId: "1041111706769",
+            appId: "1:1041111706769:web:78564bea7c83574297e330",
+            // measurementId: "G-ZBLY511S5W" (Não necessário no quiz)
+        };
+
+        let db;
+        let auth;
+        let userId = 'anonymous';
+
+        // Função para mostrar mensagens de status/erro para o usuário
+        function showStatus(message, type = 'info') {
+            const container = document.getElementById('status-container');
+            const color = type === 'error' ? 'bg-red-100 border-red-400 text-red-700' : 'bg-yellow-100 border-yellow-400 text-yellow-700';
+            
+            // Limpa mensagens antigas
+            container.innerHTML = ''; 
+
+            const div = document.createElement('div');
+            div.className = `status-message ${color} fixed top-4 right-4 shadow-lg`;
+            div.innerHTML = `<strong>Status:</strong> ${message}`;
+            container.appendChild(div);
+
+            // Remove a mensagem após 5 segundos
+            setTimeout(() => {
+                container.innerHTML = '';
+            }, 5000);
+        }
+
+        // 1. Inicializa o Firebase e Autentica o Usuário
+        async function initializeFirebase() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // Autenticação anônima para que todos possam usar o ranking sem conta
+                const userCredential = await signInAnonymously(auth);
+                userId = userCredential.user.uid;
+                // showStatus(`Conexão com Firebase estabelecida. ID: ${userId.substring(0, 8)}...`);
+                
+            } catch (error) {
+                console.error("Erro ao inicializar Firebase ou Autenticar:", error);
+                showStatus("Erro de conexão com o Ranking (Firebase). O quiz funciona, mas o ranking não será salvo.", 'error');
+                // Garante que o quiz possa ser jogado mesmo sem o Firebase
+                db = null; 
+            }
+        }
+
+        // 2. Salva o resultado no ranking (Coleção pública: 'quiz_ranking')
+        async function saveScore(name, score, time) {
+            if (!db) {
+                console.log("Banco de dados não inicializado. Pontuação não salva.");
+                return;
+            }
+
+            try {
+                // Cria um ID único para o documento do ranking
+                const rankDocRef = doc(db, 'quiz_ranking', crypto.randomUUID());
+
+                await setDoc(rankDocRef, {
+                    name: name,
+                    score: score,
+                    time: time, // Tempo em segundos
+                    timestamp: serverTimestamp(),
+                    userId: userId,
+                });
+                showStatus("Pontuação salva com sucesso!", 'info');
+            } catch (error) {
+                console.error("Erro ao salvar pontuação no Firestore:", error);
+                showStatus("Erro ao salvar a pontuação no Ranking.", 'error');
+            }
+        }
+
+        // 3. Obtém os dados do ranking
+        function getRankingData(callback) {
+            if (!db) {
+                callback([]); // Retorna array vazio se não houver DB
+                return;
+            }
+
+            const rankingColRef = collection(db, 'quiz_ranking');
+            const q = query(rankingColRef, orderBy("score", "desc"), orderBy("time", "asc"), limit(30)); // Busca os 30 melhores
+
+            // Usa onSnapshot para escutar mudanças em tempo real
+            return onSnapshot(q, (snapshot) => {
+                const ranking = [];
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    ranking.push({
+                        name: data.name,
+                        score: data.score,
+                        time: data.time || 'N/A',
+                        timestamp: data.timestamp ? data.timestamp.toDate() : new Date(),
+                    });
+                });
+                callback(ranking);
+            }, (error) => {
+                console.error("Erro ao escutar ranking:", error);
+                showStatus("Erro ao carregar o Ranking em tempo real.", 'error');
+            });
+        }
+
+        // Inicializa o Firebase ao carregar o script
+        initializeFirebase();
+
+        // --- LÓGICA DO QUIZ ---
+
+        const questions = [
+            {
+                // Identificação do Grau
+                id: 1,
+                text: "Qual é o grau da equação polinomial $P(x) = 5x^3 - 4x^4 + 2x^2 + 1 = 0$?",
+                options: ["Grau 2", "Grau 3", "Grau 4", "Grau 5"],
+                answer: "Grau 4",
+                explanation: "O grau de um polinômio é dado pelo maior expoente da variável (x), que neste caso é 4 ($4x^4$).",
+            },
+            {
+                // Coeficiente do termo de maior grau (Antigo líder)
+                id: 2,
+                text: "Qual é o coeficiente do termo de maior grau da equação $2x^{2} - 7x + 3 = 0$?",
+                options: ["-7", "2", "3", "0"],
+                answer: "2",
+                explanation: "O termo de maior grau é $2x^2$, e seu coeficiente é 2.",
+            },
+            {
+                // Coeficiente do termo de maior grau (Ordem mista)
+                id: 3,
+                text: "Qual é o coeficiente do termo de maior grau da equação polinomial $1 - x^{3} + 4x^{4} - 2x = 0$?",
+                options: ["1", "-1", "4", "-2"],
+                answer: "4",
+                explanation: "Ao reorganizar a equação, o termo de maior grau é $4x^4$, e seu coeficiente é 4.",
+            },
+            {
+                // Teste de Raiz (Grau 3)
+                id: 4,
+                text: "Verifique se o número $x=1$ é raiz da equação $x^{3} + 2x^{2} - 3 = 0$.",
+                options: ["Sim, é raiz.", "Não, não é raiz.", "Depende do coeficiente.", "É raiz apenas real."],
+                answer: "Sim, é raiz.",
+                explanation: "Para verificar, substitua x por 1: $1^3 + 2(1)^2 - 3 = 1 + 2 - 3 = 0$. Como o resultado é zero, é raiz.",
+            },
+            {
+                // Teste de Raiz (Grau 4)
+                id: 5,
+                text: "O número $x=-2$ é raiz da equação $x^{4} + 2x^{3} - x - 2 = 0$?",
+                options: ["Não é, o resultado é 1.", "Sim, é raiz.", "Não é, o resultado é -2.", "Não é, o resultado é 4."],
+                answer: "Sim, é raiz.",
+                explanation: "Substituindo x por -2: $(-2)^4 + 2(-2)^3 - (-2) - 2 = 16 + 2(-8) + 2 - 2 = 16 - 16 + 2 - 2 = 0$.",
+            },
+            {
+                // Número de raízes complexas (TFA - Teorema Fundamental da Álgebra)
+                id: 6,
+                text: "Quantas raízes complexas admite a equação $x^{3} - 6x^{2} + 11x - 6 = 0$?",
+                options: ["1", "2", "3", "4"],
+                answer: "3",
+                explanation: "Pelo Teorema Fundamental da Álgebra, toda equação polinomial de grau $n$ (neste caso, grau 3) admite exatamente $n$ raízes complexas.",
+            },
+            {
+                // Questão de Relacionar Colunas (Substituindo a Antiga Questão 7)
+                id: 7,
+                text: `Relacione a Coluna A (Equação Polinomial) com a Coluna B (Propriedade) e escolha a sequência correta.
+                <div class="flex justify-center mt-4">
+                    <table class="matching-table w-full md:w-3/4">
+                        <thead>
+                            <tr><th>Coluna A (Equação)</th><th>Coluna B (Propriedade)</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1. $P(x) = 2x^4 - 5x + 1 = 0$</td><td>A. Grau 3</td></tr>
+                            <tr><td>2. $P(x) = 3x^3 + x^2 - 1 = 0$</td><td>B. Termo Independente 1</td></tr>
+                            <tr><td>3. $P(x) = x^2 - 7x - 5 = 0$</td><td>C. Grau 2</td></tr>
+                        </tbody>
+                    </table>
+                </div>`,
+                options: ["1-A, 2-B, 3-C", "1-B, 2-A, 3-C", "1-C, 2-A, 3-B", "1-B, 2-C, 3-A"],
+                answer: "1-B, 2-A, 3-C",
+                explanation: "1-B: Grau 4, Termo Independente (o coeficiente de $x^0$) é 1. | 2-A: O maior grau é 3. | 3-C: O maior grau é 2.",
+            },
+            {
+                // Termo Independente
+                id: 8,
+                text: "O termo independente da equação $P(x) = 2x^{4} - 5x^{3} + 3x - 10 = 0$ é:",
+                options: ["2", "3", "0", "-10"],
+                answer: "-10",
+                explanation: "O termo independente é o coeficiente que não multiplica a variável x (ou o coeficiente de $x^0$), que é -10.",
+            },
+            {
+                // Soma dos Coeficientes (Nova Questão 9)
+                id: 9,
+                text: "Qual é a soma dos coeficientes da equação polinomial $P(x) = 3x^{4} - 2x^{3} + x^{2} - 4x + 5 = 0$?",
+                options: ["4", "3", "5", "0"],
+                answer: "3",
+                explanation: "A soma dos coeficientes é obtida calculando $P(1)$: $3(1)^4 - 2(1)^3 + 1^2 - 4(1) + 5 = 3 - 2 + 1 - 4 + 5 = 3$.",
+            },
+            {
+                // Grau de Equação Reduzida
+                id: 10,
+                text: "Após simplificar $(x^2 + 1)(x-2) = x^3 - 5$, qual será o grau da equação resultante?",
+                options: ["Grau 1", "Grau 2", "Grau 3", "Grau 4"],
+                answer: "Grau 2",
+                explanation: "Desenvolvendo o lado esquerdo: $x^3 - 2x^2 + x - 2$. Igualando e simplificando: $x^3 - 2x^2 + x - 2 = x^3 - 5$. Ao subtrair $x^3$ de ambos os lados, o termo de maior grau restante é $2x^2$, resultando em uma equação de Grau 2.",
+            }
+        ];
+
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let startTime = 0;
+        let quizCompleted = false;
+        let selectedAnswer = null;
+        let userName = '';
+
+        const appDiv = document.getElementById('quiz-app');
+
+        // --- FUNÇÕES DE RENDERIZAÇÃO ---
+
+        function renderStartScreen() {
+            appDiv.innerHTML = `
+                <div class="flex flex-col items-center justify-center min-h-screen-minus-padding p-4 bg-white shadow-xl rounded-xl">
+                    <h1 class="text-3xl font-bold text-blue-700 mb-4 text-center">Revisão: Equações Polinomiais</h1>
+                    <p class="text-gray-600 mb-6 text-center">Quiz interativo com 10 questões para revisar os conceitos principais. Seu resultado será salvo no ranking global!</p>
+                    
+                    <div class="w-full mb-6">
+                        <label for="name-input" class="block text-sm font-medium text-gray-700 mb-1">Seu Nome/Apelido:</label>
+                        <input id="name-input" type="text" placeholder="Ex: Aluno Igor"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 shadow-sm"
+                            maxlength="20">
+                    </div>
+
+                    <button id="start-button"
+                        class="w-full bg-green-500 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-green-600 transition duration-300 transform hover:scale-105">
+                        Iniciar Quiz
+                    </button>
+
+                    <button id="ranking-button"
+                        class="w-full mt-4 bg-blue-500 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-blue-600 transition duration-300 transform hover:scale-105">
+                        Ver Ranking Global (Top 30)
+                    </button>
+                </div>
+            `;
+
+            document.getElementById('start-button').onclick = startQuiz;
+            document.getElementById('ranking-button').onclick = renderRanking;
+            document.getElementById('name-input').oninput = function(e) {
+                // Remove caracteres especiais
+                e.target.value = e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''); 
+            };
+        }
+
+        function startQuiz() {
+            userName = document.getElementById('name-input').value.trim();
+            if (!userName) {
+                alert("Por favor, insira seu nome ou apelido para começar.");
+                return;
+            }
+            if (userName.length > 20) {
+                 alert("O nome deve ter no máximo 20 caracteres.");
+                return;
+            }
+            
+            // Re-renderiza o nome do usuário para remover a entrada
+            userName = userName.substring(0, 20); 
+
+            score = 0;
+            currentQuestionIndex = 0;
+            quizCompleted = false;
+            startTime = Date.now();
+            renderQuestion();
+        }
+
+        function renderQuestion() {
+            if (currentQuestionIndex >= questions.length) {
+                finishQuiz();
+                return;
+            }
+
+            const questionData = questions[currentQuestionIndex];
+            selectedAnswer = null;
+
+            const optionsHtml = questionData.options.map((option, index) => `
+                <div class="answer-button bg-gray-50 p-4 rounded-lg mb-3 shadow-sm hover:bg-blue-100" 
+                    data-answer="${option}" id="option-${index}">
+                    <p class="math-content text-gray-800">${option}</p>
+                </div>
+            `).join('');
+
+            appDiv.innerHTML = `
+                <div class="bg-white p-6 rounded-xl shadow-2xl">
+                    <div class="flex justify-between mb-4">
+                        <span class="text-sm font-medium text-blue-600">Questão ${currentQuestionIndex + 1}/${questions.length}</span>
+                        <span class="text-sm font-medium text-gray-500">Pontuação: ${score}</span>
+                    </div>
+
+                    <div class="progress-bar w-full bg-gray-200 rounded-full h-2.5 mb-6">
+                        <div class="bg-blue-500 h-2.5 rounded-full" style="width: ${((currentQuestionIndex) / questions.length) * 100}%"></div>
+                    </div>
+
+                    <h2 class="text-lg font-semibold text-gray-900 mb-6">${questionData.text}</h2>
+                    
+                    <div id="options-container" class="space-y-3">
+                        ${optionsHtml}
+                    </div>
+
+                    <div class="mt-8">
+                        <button id="submit-button" disabled
+                            class="w-full bg-gray-300 text-white font-bold py-3 px-4 rounded-lg transition duration-300">
+                            Próxima Questão
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            // Garante que o MathJax renderize as novas fórmulas
+            if (typeof MathJax !== 'undefined') {
+                MathJax.typesetPromise([appDiv]).then(() => {
+                    attachAnswerListeners(questionData.answer);
+                });
+            } else {
+                attachAnswerListeners(questionData.answer);
+            }
+        }
+
+        function attachAnswerListeners(correctAnswer) {
+            const optionsContainer = document.getElementById('options-container');
+            const submitButton = document.getElementById('submit-button');
+            const answerButtons = optionsContainer.querySelectorAll('.answer-button');
+
+            answerButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    // Desseleciona todos
+                    answerButtons.forEach(btn => {
+                        btn.classList.remove('bg-blue-500', 'text-white', 'border-blue-700', 'ring-2', 'ring-blue-500');
+                        btn.classList.add('bg-gray-50', 'hover:bg-blue-100');
+                        btn.querySelector('.math-content').classList.remove('text-white');
+                        btn.querySelector('.math-content').classList.add('text-gray-800');
+                    });
+
+                    // Seleciona o atual
+                    button.classList.add('bg-blue-500', 'text-white', 'border-blue-700', 'ring-2', 'ring-blue-500');
+                    button.classList.remove('bg-gray-50', 'hover:bg-blue-100');
+                    button.querySelector('.math-content').classList.remove('text-gray-800');
+                    button.querySelector('.math-content').classList.add('text-white');
+                    
+                    selectedAnswer = button.getAttribute('data-answer');
+                    
+                    // Habilita o botão de submissão
+                    submitButton.disabled = false;
+                    submitButton.classList.remove('bg-gray-300');
+                    submitButton.classList.add('bg-green-500', 'hover:bg-green-600', 'transform', 'hover:scale-105');
+                    submitButton.textContent = 'Verificar Resposta';
+
+                    // Desvincula o listener anterior e anexa o novo (para evitar cliques duplos)
+                    submitButton.onclick = null;
+                    submitButton.onclick = () => checkAnswer(selectedAnswer, correctAnswer, optionsContainer, submitButton);
+                });
+            });
+        }
+
+        function checkAnswer(selected, correct, optionsContainer, submitButton) {
+            submitButton.disabled = true;
+            submitButton.textContent = 'Próxima Questão';
+            
+            let isCorrect = selected === correct;
+            let feedbackColor = isCorrect ? 'bg-green-500' : 'bg-red-500';
+
+            // Desabilita cliques após a checagem
+            optionsContainer.querySelectorAll('.answer-button').forEach(button => {
+                button.style.pointerEvents = 'none';
+                
+                const answer = button.getAttribute('data-answer');
+                
+                // Marca a resposta correta em verde
+                if (answer === correct) {
+                    button.classList.remove('bg-gray-50', 'bg-blue-500', 'hover:bg-blue-100');
+                    button.classList.add('bg-green-100', 'border-green-700', 'text-green-800', 'font-semibold');
+                    button.style.borderLeft = '5px solid #10b981';
+                }
+                
+                // Marca a resposta incorreta em vermelho
+                if (answer === selected && !isCorrect) {
+                    button.classList.remove('bg-blue-500', 'text-white', 'ring-2');
+                    button.classList.add('bg-red-100', 'border-red-700', 'text-red-800', 'font-semibold');
+                    button.style.borderLeft = '5px solid #ef4444';
+                }
+            });
+
+            // Adiciona pontuação
+            if (isCorrect) {
+                score += 10;
+            }
+
+            // Exibe a explicação
+            const explanation = questions[currentQuestionIndex].explanation;
+            optionsContainer.insertAdjacentHTML('afterend', `
+                <div class="${feedbackColor} text-white p-4 rounded-lg mt-4 shadow-lg">
+                    <p class="font-bold mb-2">${isCorrect ? 'Correto!' : 'Incorreto.'} A resposta correta era: ${correct}</p>
+                    <p class="text-sm">**Explicação:** ${explanation}</p>
+                </div>
+            `);
+
+            // Rerenderiza MathJax para a explicação, se necessário
+            if (typeof MathJax !== 'undefined') {
+                 MathJax.typesetPromise([appDiv]);
+            }
+
+            // Configura o botão para avançar
+            submitButton.classList.remove('bg-gray-300');
+            submitButton.classList.add('bg-blue-500', 'hover:bg-blue-600', 'transform', 'hover:scale-105');
+            submitButton.onclick = () => {
+                currentQuestionIndex++;
+                renderQuestion();
+            };
+        }
+
+        function finishQuiz() {
+            quizCompleted = true;
+            const endTime = Date.now();
+            const totalTimeSeconds = Math.round((endTime - startTime) / 1000);
+            const minutes = Math.floor(totalTimeSeconds / 60);
+            const seconds = totalTimeSeconds % 60;
+            const timeString = `${minutes} min e ${seconds} seg`;
+
+            // Salva a pontuação no Firebase
+            saveScore(userName, score, totalTimeSeconds);
+
+            appDiv.innerHTML = `
+                <div class="bg-white p-8 rounded-xl shadow-2xl text-center">
+                    <h1 class="text-3xl font-bold text-green-600 mb-4">Quiz Concluído! 🎉</h1>
+                    <p class="text-lg text-gray-700 mb-2">Parabéns, ${userName}!</p>
+                    <p class="text-4xl font-extrabold text-blue-700 mb-6">${score} / 100 Pontos</p>
+                    <p class="text-sm text-gray-500 mb-8">Tempo Total: ${timeString}</p>
+
+                    <button id="restart-button"
+                        class="w-full bg-green-500 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-green-600 transition duration-300 transform hover:scale-105">
+                        Voltar para o Início
+                    </button>
+                    <button id="ranking-button-final"
+                        class="w-full mt-4 bg-blue-500 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-blue-600 transition duration-300 transform hover:scale-105">
+                        Ver Ranking Global (Top 30)
+                    </button>
+                </div>
+            `;
+
+            document.getElementById('restart-button').onclick = () => renderStartScreen();
+            document.getElementById('ranking-button-final').onclick = renderRanking;
+        }
+
+        function renderRanking() {
+            appDiv.innerHTML = `
+                <div class="bg-white p-6 rounded-xl shadow-2xl">
+                    <h1 class="text-3xl font-bold text-blue-700 mb-6 text-center">Ranking Global (Top 30)</h1>
+                    <div id="ranking-list" class="space-y-3">
+                        <div class="flex justify-center items-center py-8">
+                            <div class="loader"></div>
+                            <p class="text-gray-500 ml-3">Carregando Ranking...</p>
+                        </div>
+                    </div>
+                    
+                    <button id="back-button"
+                        class="w-full mt-8 bg-gray-500 text-white font-bold py-3 px-4 rounded-lg shadow-md hover:bg-gray-600 transition duration-300 transform hover:scale-105">
+                        Voltar
+                    </button>
+                </div>
+            `;
+            document.getElementById('back-button').onclick = () => renderStartScreen();
+
+            // Carrega os dados do Firebase em tempo real
+            getRankingData(displayRankingList);
+        }
+
+        function displayRankingList(ranking) {
+            const rankingListDiv = document.getElementById('ranking-list');
+            if (!rankingListDiv) return;
+
+            if (ranking.length === 0) {
+                rankingListDiv.innerHTML = '<p class="text-center text-gray-500 py-8">Nenhuma pontuação registrada ainda.</p>';
+                return;
+            }
+
+            const listHtml = ranking.map((item, index) => {
+                if (index >= 30) return ''; // Limita a exibição a 30
+
+                const rank = index + 1;
+                const timeMinutes = Math.floor(item.time / 60);
+                const timeSeconds = item.time % 60;
+                
+                let bgColor = 'bg-gray-50';
+                if (rank === 1) bgColor = 'bg-yellow-100 border-l-4 border-yellow-500';
+                else if (rank === 2) bgColor = 'bg-gray-200 border-l-4 border-gray-400';
+                else if (rank === 3) bgColor = 'bg-yellow-200 border-l-4 border-yellow-700';
+
+                return `
+                    <div class="flex items-center justify-between p-3 rounded-lg shadow-sm ${bgColor}">
+                        <div class="flex items-center space-x-3">
+                            <span class="text-xl font-extrabold w-6 text-center text-blue-700">${rank}º</span>
+                            <span class="font-medium text-gray-800 truncate">${item.name}</span>
+                        </div>
+                        <div class="text-right">
+                            <span class="block font-bold text-lg text-green-600">${item.score} Pontos</span>
+                            <span class="block text-xs text-gray-500">${timeMinutes}m ${timeSeconds}s</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            rankingListDiv.innerHTML = listHtml;
+        }
+
+        // Inicia a aplicação na tela de início
+        window.onload = renderStartScreen;
+
+    </script>
+</body>
+</html>
